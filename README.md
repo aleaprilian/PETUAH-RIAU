@@ -305,7 +305,7 @@ node_modules/
 ## 13. Tim Pengembang
 
 * **Rekayasa Perangkat Lunak (RPL):** [@aleaprilian](https://github.com/aleaprilian) — Arsitektur Sistem, ETL & Semantic Layer, Verified Query Engine, SDC Guardrail, API & Deployment.
-* **Komputasi Cerdas & Visualisasi (KCV):** *(tambahkan tautan GitHub rekan kolaborator)* — Hybrid RAG & NLP Evaluation, Pemodelan ML/XAI (SHAP), dan Visualisasi Adaptif.
+* **Komputasi Cerdas & Visualisasi (KCV):** [@m-yvemofirmansyah](https://github.com/m-yvemofirmansyah) — Hybrid RAG & NLP Evaluation, Pemodelan ML/XAI (SHAP), dan Visualisasi Adaptif.
 
 ---
 
