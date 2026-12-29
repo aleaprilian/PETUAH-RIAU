@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://policycopilot-riau.local/contracts/insight_response.schema.json",
+  "title": "PolicyCopilot Riau Safe Insight Response",
+  "description": "Kontrak keluaran agregat aman dari Backend Engine (RPL) menuju Narrative Synthesizer & Adaptive Visualization Engine (KCV) serta Web UI.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "response_id",
+    "status",
+    "question",
+    "narrative",
+    "data_summary",
+    "rows",
+    "citations",
+    "visual_recommendation",
+    "audit_trail"
+  ],
+  "properties": {
+    "response_id": { "type": "string", "minLength": 8 },
+    "status": {
+      "type": "string",
+      "enum": ["verified", "partial_suppressed", "rejected_guardrail", "error"]
+    },
+    "question": { "type": "string" },
+    "narrative": {
+      "type": "string",
+      "description": "Narasi resmi Bahasa Indonesia yang hanya merujuk pada angka agregat aman di field rows."
+    },
+    "guardrail_notes": {
+      "type": "array",
+      "default": [],
+      "items": { "type": "string" }
+    },
+    "data_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["datasets_used", "unit", "total_sample_n", "min_sample_threshold", "suppressed_rows"],
+      "properties": {
+        "datasets_used": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "weight_columns": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "unit": { "type": "string" },
+        "total_sample_n": { "type": "integer", "minimum": 0 },
+        "suppressed_rows": { "type": "integer", "minimum": 0 },
+        "min_sample_threshold": { "type": "integer", "minimum": 10 },
+        "cross_survey_note": { "type": ["string", "null"] }
+      }
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "label", "role"],
+        "properties": {
+          "key": { "type": "string" },
+          "label": { "type": "string" },
+          "role": { "type": "string", "enum": ["dimension", "metric", "count", "flag"] },
+          "unit": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "description": "Baris hasil agregat. Baris dengan n < threshold wajib memiliki suppressed=true dan nilai metrik null.",
+      "items": {
+        "type": "object",
+        "required": ["sample_count", "reliability_flag", "suppressed"],
+        "properties": {
+          "sample_count": { "type": "integer", "minimum": 0 },
+          "reliability_flag": {
+            "type": "string",
+            "enum": ["reliable", "low_sample_warning", "suppressed_sdc"]
+          },
+          "suppressed": { "type": "boolean" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "citations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dataset", "variable", "label", "source_document"],
+        "properties": {
+          "dataset": { "type": "string" },
+          "variable": { "type": "string" },
+          "label": { "type": "string" },
+          "definition_excerpt": { "type": ["string", "null"] },
+          "source_document": { "type": "string" }
+        }
+      }
+    },
+    "visual_recommendation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chart_type", "title", "x_field", "y_fields", "reason"],
+      "properties": {
+        "chart_type": {
+          "type": "string",
+          "enum": ["bar", "horizontal_bar", "stacked_bar", "choropleth_riau", "scatter", "radar", "shap_bar", "kpi_card", "table"]
+        },
+        "title": { "type": "string" },
+        "subtitle": { "type": ["string", "null"] },
+        "x_field": { "type": ["string", "null"] },
+        "y_fields": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "color_palette": {
+          "type": "string",
+          "default": "colorblind_safe_teal_amber"
+        },
+        "reason": { "type": "string" }
+      }
+    },
+    "ml_insights": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "model_name": { "type": "string" },
+        "method": { "type": "string" },
+        "evaluation_metrics": {
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        },
+        "feature_importance": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["feature", "label", "importance"],
+            "properties": {
+              "feature": { "type": "string" },
+              "label": { "type": "string" },
+              "importance": { "type": "number" },
+              "direction": { "type": "string", "enum": ["positive", "negative", "neutral"] }
+            }
+          }
+        }
+      }
+    },
+    "audit_trail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timestamp_utc", "execution_ms", "validated_dsl", "compiled_sql", "zero_raw_data_exposed"],
+      "properties": {
+        "timestamp_utc": { "type": "string", "format": "date-time" },
+        "execution_ms": { "type": "number", "minimum": 0 },
+        "validated_dsl": { "type": "object" },
+        "compiled_sql": { "type": "string" },
+        "llm_provider": { "type": ["string", "null"] },
+        "zero_raw_data_exposed": { "type": "boolean", "const": true }
+      }
+    }
+  }
+}

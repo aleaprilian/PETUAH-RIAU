@@ -1,0 +1,29 @@
+{
+  "dsl_version": "1.0.0",
+  "intent": "compare_regions",
+  "datasets": ["sakernas_202408"],
+  "metric": {
+    "type": "weighted_percentage",
+    "weight_column": "WEIGHT",
+    "label": "Persentase pekerja pengguna internet di pekerjaan utama tanpa jaminan kesehatan tempat kerja",
+    "numerator_condition": {
+      "logic": "AND",
+      "rules": [
+        { "field": "R20A4", "op": "eq", "value": 1 },
+        { "field": "R25A", "op": "eq", "value": 2 }
+      ]
+    }
+  },
+  "filters": [
+    { "field": "KODE_PROV", "op": "eq", "value": "14" },
+    { "field": "KODE_KAB", "op": "in", "value": ["71", "10"] },
+    { "field": "R10A", "op": "eq", "value": 1 }
+  ],
+  "group_by": ["KODE_WILAYAH"],
+  "order_by": {
+    "field": "metric_value",
+    "direction": "desc"
+  },
+  "limit": 12,
+  "min_sample_threshold": 30
+}

@@ -1,0 +1,71 @@
+{
+  "response_id": "mock-riau-2024-0001",
+  "status": "verified",
+  "question": "[CONTOH MOCK] Bandingkan indikator contoh antar kab/kota Riau untuk pengembangan visualisasi.",
+  "narrative": "Ini adalah data sintetis (mock fixture) tanpa nilai aktual responden untuk membantu tim KCV mengembangkan komponen grafik, peta choropleth Provinsi Riau, dan panel transparansi secara paralel.",
+  "guardrail_notes": [
+    "MOCK FIXTURE: Angka pada berkas ini bersifat sintetis hanya untuk keperluan pengembangan UI & visualisasi."
+  ],
+  "data_summary": {
+    "datasets_used": ["sakernas_202408"],
+    "weight_columns": ["WEIGHT"],
+    "unit": "persen (%)",
+    "total_sample_n": 1800,
+    "suppressed_rows": 1,
+    "min_sample_threshold": 30,
+    "cross_survey_note": null
+  },
+  "columns": [
+    { "key": "kode_wilayah", "label": "Kode Wilayah", "role": "dimension", "unit": null },
+    { "key": "nama_kab", "label": "Kabupaten/Kota", "role": "dimension", "unit": null },
+    { "key": "metric_value", "label": "Nilai Indikator (Mock)", "role": "metric", "unit": "%" },
+    { "key": "sample_count", "label": "Jumlah Sampel (n)", "role": "count", "unit": "orang" },
+    { "key": "reliability_flag", "label": "Status Reliabilitas", "role": "flag", "unit": null }
+  ],
+  "rows": [
+    { "kode_wilayah": "1471", "nama_kab": "PEKANBARU", "metric_value": 42.5, "sample_count": 480, "reliability_flag": "reliable", "suppressed": false },
+    { "kode_wilayah": "1473", "nama_kab": "DUMAI", "metric_value": 38.1, "sample_count": 320, "reliability_flag": "reliable", "suppressed": false },
+    { "kode_wilayah": "1406", "nama_kab": "KAMPAR", "metric_value": 35.8, "sample_count": 310, "reliability_flag": "reliable", "suppressed": false },
+    { "kode_wilayah": "1405", "nama_kab": "SIAK", "metric_value": 31.2, "sample_count": 290, "reliability_flag": "reliable", "suppressed": false },
+    { "kode_wilayah": "1408", "nama_kab": "BENGKALIS", "metric_value": 29.4, "sample_count": 380, "reliability_flag": "reliable", "suppressed": false },
+    { "kode_wilayah": "1410", "nama_kab": "KEPULAUAN MERANTI", "metric_value": null, "sample_count": 20, "reliability_flag": "suppressed_sdc", "suppressed": true }
+  ],
+  "citations": [
+    {
+      "dataset": "sakernas_202408",
+      "variable": "R20A4",
+      "label": "Menggunakan Internet di pekerjaan utama dalam sebulan terakhir",
+      "definition_excerpt": "Variabel contoh untuk pengujian tampilan sitasi di panel transparansi.",
+      "source_document": "Layout Sakernas Agustus 2024.xlsx"
+    },
+    {
+      "dataset": "sakernas_202408",
+      "variable": "R25A",
+      "label": "Jaminan kesehatan dari instansi/perusahaan/usaha tempat kerja",
+      "definition_excerpt": "Variabel contoh untuk pengujian tampilan sitasi di panel transparansi.",
+      "source_document": "Layout Sakernas Agustus 2024.xlsx"
+    }
+  ],
+  "visual_recommendation": {
+    "chart_type": "horizontal_bar",
+    "title": "Perbandingan Indikator Antar Kab/Kota Riau (Mock Data)",
+    "subtitle": "Nilai sintetis untuk pengujian komponen visualisasi KCV; baris n < 30 disupresi SDC.",
+    "x_field": "nama_kab",
+    "y_fields": ["metric_value"],
+    "color_palette": "colorblind_safe_teal_amber",
+    "reason": "Perbandingan kategori wilayah paling mudah dibaca dengan horizontal bar chart."
+  },
+  "ml_insights": null,
+  "audit_trail": {
+    "timestamp_utc": "2026-12-29T07:00:00Z",
+    "execution_ms": 14.2,
+    "validated_dsl": {
+      "dsl_version": "1.0.0",
+      "intent": "compare_regions",
+      "datasets": ["sakernas_202408"]
+    },
+    "compiled_sql": "-- MOCK ONLY: compiled parameterized DuckDB query will appear here",
+    "llm_provider": "mock",
+    "zero_raw_data_exposed": true
+  }
+}

@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://policycopilot-riau.local/contracts/query_dsl.schema.json",
+  "title": "PolicyCopilot Riau Verified Query DSL",
+  "description": "Kontrak kueri terstruktur antara LLM Planner (KCV) dan Validator/Weighted SQL Compiler (RPL). LLM dilarang mengirimkan SQL bebas atau meminta kolom identifier individu.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["intent", "datasets", "metric"],
+  "properties": {
+    "dsl_version": {
+      "type": "string",
+      "const": "1.0.0",
+      "default": "1.0.0"
+    },
+    "intent": {
+      "type": "string",
+      "enum": [
+        "aggregate_query",
+        "compare_regions",
+        "cross_survey_compare",
+        "ml_cluster_regions",
+        "ml_risk_explanation"
+      ],
+      "description": "Jenis analisis. Untuk menggabungkan Sakernas dan Susenas wajib memakai cross_survey_compare pada level agregat wilayah/kohor."
+    },
+    "datasets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "sakernas_202408",
+          "susenas_rt_202403",
+          "susenas_ind_202403",
+          "susenas_mig_202403",
+          "susenas_blok41_202403",
+          "susenas_blok42_202403",
+          "susenas_blok43_202403"
+        ]
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "weighted_count",
+            "weighted_percentage",
+            "weighted_mean",
+            "weighted_sum",
+            "weighted_median",
+            "cross_survey_indicators",
+            "cluster_profile"
+          ]
+        },
+        "target_field": {
+          "type": ["string", "null"],
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "Wajib diisi untuk weighted_mean, weighted_sum, dan weighted_median."
+        },
+        "weight_column": {
+          "type": "string",
+          "enum": ["WEIGHT", "WERT", "WEIND", "FWT"],
+          "description": "Jika dikosongkan, compiler memilih penimbang default sesuai dataset."
+        },
+        "numerator_condition": {
+          "$ref": "#/$defs/conditionGroup",
+          "description": "Kondisi pembilang untuk metric weighted_percentage."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        }
+      }
+    },
+    "filters": {
+      "type": "array",
+      "default": [],
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/filterRule"
+      }
+    },
+    "group_by": {
+      "type": "array",
+      "default": [],
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "description": "Maksimal 4 dimensi untuk mencegah risiko re-identifikasi sel kecil."
+    },
+    "order_by": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string",
+          "enum": ["metric_value", "group_key", "sample_count"]
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["asc", "desc"],
+          "default": "desc"
+        }
+      }
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "default": 20
+    },
+    "min_sample_threshold": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 500,
+      "default": 30,
+      "description": "Ambang batas minimum observasi mentah (SDC guardrail)."
+    },
+    "cross_survey_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Konfigurasi perbandingan agregat lintas Sakernas & Susenas pada level wilayah.",
+      "required": ["join_level", "indicators"],
+      "properties": {
+        "join_level": {
+          "type": "string",
+          "enum": ["KODE_WILAYAH", "TIPE_DAERAH"]
+        },
+        "indicators": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["alias", "dataset", "metric"],
+            "properties": {
+              "alias": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "dataset": { "type": "string" },
+              "metric": {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": ["weighted_count", "weighted_percentage", "weighted_mean", "weighted_sum"]
+                  },
+                  "target_field": { "type": ["string", "null"] },
+                  "numerator_condition": { "$ref": "#/$defs/conditionGroup" }
+                }
+              },
+              "filters": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/filterRule" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ml_params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tool_name": {
+          "type": "string",
+          "enum": ["riau_region_clustering", "food_insecurity_risk_shap"]
+        },
+        "n_clusters": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 6
+        },
+        "region_filter": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^14[0-9]{2}$" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "scalarValue": {
+      "oneOf": [
+        { "type": "string", "maxLength": 64 },
+        { "type": "number" },
+        { "type": "boolean" }
+      ]
+    },
+    "filterRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "op", "value"],
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "op": {
+          "type": "string",
+          "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "between", "is_not_null"]
+        },
+        "value": {
+          "oneOf": [
+            { "$ref": "#/$defs/scalarValue" },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": { "$ref": "#/$defs/scalarValue" }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "conditionGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["logic", "rules"],
+      "properties": {
+        "logic": {
+          "type": "string",
+          "enum": ["AND", "OR"]
+        },
+        "rules": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/filterRule" },
+              { "$ref": "#/$defs/conditionGroup" }
+            ]
+          }
+        }
+      }
+    }
+  }
+}
