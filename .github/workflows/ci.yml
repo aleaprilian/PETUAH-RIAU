@@ -44,4 +44,4 @@ jobs:
         run: python -m compileall -q etl backend tests
 
       - name: Run pytest suite
-        run: pytest -v
+        run: python -m pytest -v
