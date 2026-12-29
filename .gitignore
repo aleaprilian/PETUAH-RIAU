@@ -1,0 +1,112 @@
+# ==============================================================================
+# PolicyCopilot Riau — .gitignore
+# WAJIB aktif untuk mencegah kebocoran mikrodata BPS, kredensial, dan build files
+# ==============================================================================
+
+# --- Mikrodata BPS & Hasil Olahan Lokal (DILARANG masuk repository publik) ---
+data/
+Transaksi*/
+*.dbf
+*.DBF
+*.dbt
+*.fpt
+*.parquet
+*.feather
+*.arrow
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp
+*.sav
+*.zsav
+*.dta
+*.sas7bdat
+*.rds
+*.RData
+
+# Abaikan CSV/Excel hasil olahan data mentah (kecuali fixture aman di samples/)
+*.csv
+*.xls
+*.xlsx
+!samples/**/*.csv
+!contracts/**/*.json
+
+# --- Database Lokal & Vector Store (RAG) ---
+*.db
+*.sqlite
+*.sqlite3
+chroma_db/
+.chroma/
+qdrant_storage/
+*.faiss
+*.index
+
+# --- Model Artifacts & Experiment Tracking (KCV) ---
+models/*.pkl
+models/*.joblib
+models/*.pt
+models/*.pth
+models/*.onnx
+models/*.bin
+*.h5
+mlruns/
+wandb/
+
+# --- Secrets & Environment ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.crt
+secrets.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# --- Jupyter Notebooks ---
+.ipynb_checkpoints/
+*-checkpoint.ipynb
+
+# --- Node.js / Next.js (Frontend) ---
+node_modules/
+.next/
+out/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+*.tsbuildinfo
+
+# --- Logs & Temporary Files ---
+logs/
+*.log
+tmp/
+temp/
+*.tmp
+*.bak
+
+# --- IDE & OS ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
