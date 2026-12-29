@@ -1,0 +1,47 @@
+name: CI Checks
+
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [dev]
+
+jobs:
+  verify:
+    name: Contracts, Syntax, Privacy & Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Block accidentally tracked BPS microdata or secrets
+        shell: bash
+        run: |
+          forbidden=$(git ls-files | grep -Ei '\.(dbf|dbt|fpt|parquet|duckdb|duckdb\.wal|sav|zsav|dta|sas7bdat|key|pem)$|(^|/)\.env(\..+)?$' | grep -Ev '(^|/)\.env\.example$' || true)
+          if [ -n "$forbidden" ]; then
+            echo "::error::Berkas mikrodata atau rahasia terdeteksi di Git!"
+            echo "$forbidden"
+            exit 1
+          fi
+          echo "Aman: tidak ada berkas mikrodata atau .env yang terlacak di Git."
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            etl/requirements.txt
+            backend/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r etl/requirements.txt -r backend/requirements.txt
+
+      - name: Check Python syntax (compileall)
+        run: python -m compileall -q etl backend tests
+
+      - name: Run pytest suite
+        run: pytest -v
