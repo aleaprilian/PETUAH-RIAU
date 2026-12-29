@@ -1,0 +1,28 @@
+# ==============================================================================
+# PolicyCopilot Riau — Self-Hosted Infrastructure (Diskominfotik / SPBE)
+# OLAP : DuckDB + Parquet (lokal read-only, tidak diekspos ke jaringan)
+# OLTP + Vector RAG : PostgreSQL 16 + pgvector
+# ==============================================================================
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: policycopilot-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-policycopilot}
+      POSTGRES_USER: ${POSTGRES_USER:-policycopilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_dev}
+    ports:
+      # Bind hanya ke localhost agar database tidak terbuka ke jaringan luar
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - policycopilot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-policycopilot} -d ${POSTGRES_DB:-policycopilot}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  policycopilot_pgdata:
