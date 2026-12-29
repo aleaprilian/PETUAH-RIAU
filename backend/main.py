@@ -1,35 +1,47 @@
-"""FastAPI application for PolicyCopilot Riau Verified Query Engine."""
+"""FastAPI application for PolicyCopilot Riau Verified Query Engine & SPBE Platform."""
 
 from __future__ import annotations
 
 from functools import lru_cache
 from typing import Any
 
+import jwt
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from backend.api_models import (
+    AppendChatMessageRequest,
+    CreateChatSessionRequest,
+    CreateUserRequest,
+    LoginRequest,
+    UpdateSDCSettingsRequest,
+)
+from backend.auth import create_access_token, decode_access_token, hash_password, verify_password
 from backend.config import get_backend_config
+from backend.db.repositories import PostgresRepository
 from backend.dsl_models import FeedbackRequest, QueryDSL, QueryExecuteRequest
 from backend.engine import PolicyQueryEngine
 from backend.validator import DSLValidationError
 
 cfg = get_backend_config()
+bearer_scheme = HTTPBearer(auto_error=False)
 
 app = FastAPI(
     title="PolicyCopilot Riau — Verified Query Engine API",
     description=(
         "REST API statistik sektoral anti-halusinasi untuk Diskominfotik Provinsi Riau. "
-        "Menjalankan Query DSL terverifikasi pada DuckDB read-only dengan bobot penimbang "
-        "resmi BPS, proteksi SDC, sitasi variabel, dan audit trail SPBE."
+        "Menjalankan Query DSL terverifikasi pada DuckDB read-only (OLAP) serta "
+        "PostgreSQL 16 + pgvector (OLTP, Auth RBAC, Audit SPBE, Chat Sessions, dan Hybrid RAG)."
     ),
-    version="0.2.0",
+    version="0.3.0",
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(cfg.cors_origins),
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -39,18 +51,138 @@ def get_engine() -> PolicyQueryEngine:
     return PolicyQueryEngine(get_backend_config())
 
 
+def _require_postgres(engine: PolicyQueryEngine) -> PostgresRepository:
+    if engine.repo is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Fitur ini memerlukan PostgreSQL + pgvector. Jalankan `docker compose up -d postgres` dan atur DATABASE_URL di .env.",
+        )
+    return engine.repo
+
+
+def _require_jwt_secret(engine: PolicyQueryEngine) -> str:
+    secret = engine.config.jwt_secret_key
+    if not secret or len(secret) < 32 or secret.startswith("ganti_dengan_"):
+        raise HTTPException(
+            status_code=503,
+            detail="JWT_SECRET_KEY belum dikonfigurasi dengan aman (minimal 32 karakter acak di .env).",
+        )
+    return secret
+
+
+def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any] | None:
+    if credentials is None:
+        return None
+    secret = _require_jwt_secret(engine)
+    try:
+        payload = decode_access_token(credentials.credentials, secret, engine.config.jwt_algorithm)
+    except jwt.PyJWTError as exc:
+        raise HTTPException(status_code=401, detail="Token autentikasi tidak valid atau kedaluwarsa.") from exc
+    return {
+        "id": payload.get("sub"),
+        "email": payload.get("email"),
+        "role": payload.get("role"),
+        "opd_name": payload.get("opd_name"),
+    }
+
+
+def require_user(user: dict[str, Any] | None = Depends(get_optional_user)) -> dict[str, Any]:
+    if user is None:
+        raise HTTPException(status_code=401, detail="Autentikasi diperlukan (Bearer JWT).")
+    return user
+
+
+def require_admin(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any]:
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Akses khusus administrator Diskominfotik.")
+    return user
+
+
+# ------------------------------------------------------------------
+# System
+# ------------------------------------------------------------------
 @app.get("/health", tags=["system"])
 def health_check() -> dict[str, Any]:
     local_cfg = get_backend_config()
     return {
         "status": "ok",
         "service": "policycopilot-riau-backend",
-        "duckdb_ready": local_cfg.duckdb_path.exists(),
+        "olap_duckdb_ready": local_cfg.duckdb_path.exists(),
         "catalog_ready": local_cfg.catalog_path.exists(),
+        "oltp_backend": "postgres_pgvector" if local_cfg.uses_postgres else "sqlite_fallback",
         "min_sample_threshold": local_cfg.min_sample_threshold,
     }
 
 
+# ------------------------------------------------------------------
+# Auth & Users (RBAC)
+# ------------------------------------------------------------------
+@app.post("/api/v1/auth/login", tags=["auth"])
+def login(req: LoginRequest, engine: PolicyQueryEngine = Depends(get_engine)) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    secret = _require_jwt_secret(engine)
+    user = repo.get_user_by_email(req.email)
+    if user is None or not user["is_active"] or not verify_password(req.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Email atau password salah.")
+
+    token = create_access_token(
+        subject_user_id=user["id"],
+        email=user["email"],
+        role=user["role"],
+        opd_name=user["opd_name"],
+        secret_key=secret,
+        algorithm=engine.config.jwt_algorithm,
+        expire_minutes=engine.config.jwt_expire_minutes,
+    )
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "id": user["id"],
+            "email": user["email"],
+            "full_name": user["full_name"],
+            "role": user["role"],
+            "opd_name": user["opd_name"],
+        },
+    }
+
+
+@app.get("/api/v1/auth/me", tags=["auth"])
+def get_me(
+    current_user: dict[str, Any] = Depends(require_user),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    db_user = repo.get_user_by_id(current_user["id"])
+    if db_user is None or not db_user["is_active"]:
+        raise HTTPException(status_code=401, detail="Akun tidak aktif atau tidak ditemukan.")
+    return db_user
+
+
+@app.post("/api/v1/admin/users", tags=["admin"])
+def create_user(
+    req: CreateUserRequest,
+    _admin: dict[str, Any] = Depends(require_admin),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    if repo.get_user_by_email(req.email) is not None:
+        raise HTTPException(status_code=409, detail=f"Email '{req.email}' sudah terdaftar.")
+    return repo.create_user(
+        email=req.email,
+        full_name=req.full_name,
+        password_hash=hash_password(req.password),
+        role=req.role,
+        opd_name=req.opd_name,
+    )
+
+
+# ------------------------------------------------------------------
+# Catalog
+# ------------------------------------------------------------------
 @app.get("/api/v1/catalog", tags=["catalog"])
 def get_catalog_summary(engine: PolicyQueryEngine = Depends(get_engine)) -> dict[str, Any]:
     cat = engine.catalog
@@ -119,6 +251,9 @@ def list_dataset_variables(
     }
 
 
+# ------------------------------------------------------------------
+# Verified Query Engine (OLAP DuckDB + SDC Guardrail)
+# ------------------------------------------------------------------
 @app.post("/api/v1/query/validate", tags=["query"])
 def validate_query(dsl: QueryDSL, engine: PolicyQueryEngine = Depends(get_engine)) -> dict[str, Any]:
     try:
@@ -138,12 +273,18 @@ def validate_query(dsl: QueryDSL, engine: PolicyQueryEngine = Depends(get_engine
 
 
 @app.post("/api/v1/query/execute", tags=["query"])
-def execute_query(req: QueryExecuteRequest, engine: PolicyQueryEngine = Depends(get_engine)) -> dict[str, Any]:
+def execute_query(
+    req: QueryExecuteRequest,
+    user: dict[str, Any] | None = Depends(get_optional_user),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
     try:
         return engine.execute(
             question=req.question,
             dsl=req.dsl,
             llm_provider=req.llm_provider,
+            user_id=user["id"] if user else None,
+            opd_name=user["opd_name"] if user else None,
         )
     except DSLValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.to_dict()) from exc
@@ -151,19 +292,147 @@ def execute_query(req: QueryExecuteRequest, engine: PolicyQueryEngine = Depends(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+# ------------------------------------------------------------------
+# Multi-Session Chat (PostgreSQL)
+# ------------------------------------------------------------------
+@app.post("/api/v1/chat/sessions", tags=["chat"])
+def create_chat_session(
+    req: CreateChatSessionRequest,
+    user: dict[str, Any] = Depends(require_user),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    return repo.create_chat_session(user["id"], req.title)
+
+
+@app.get("/api/v1/chat/sessions", tags=["chat"])
+def list_chat_sessions(
+    limit: int = Query(default=30, ge=1, le=100),
+    user: dict[str, Any] = Depends(require_user),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    sessions = repo.list_chat_sessions(user["id"], limit=limit)
+    return {"count": len(sessions), "sessions": sessions}
+
+
+@app.get("/api/v1/chat/sessions/{session_id}/messages", tags=["chat"])
+def get_chat_messages(
+    session_id: str,
+    user: dict[str, Any] = Depends(require_user),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    messages = repo.get_chat_messages(session_id, user["id"])
+    if messages is None:
+        raise HTTPException(status_code=404, detail="Sesi chat tidak ditemukan.")
+    return {"session_id": session_id, "messages": messages}
+
+
+@app.post("/api/v1/chat/sessions/{session_id}/messages", tags=["chat"])
+def append_chat_message(
+    session_id: str,
+    req: AppendChatMessageRequest,
+    user: dict[str, Any] = Depends(require_user),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    msg = repo.append_chat_message(
+        session_id=session_id,
+        user_id=user["id"],
+        sender=req.sender,
+        content=req.content,
+        response_id=req.response_id,
+    )
+    if msg is None:
+        raise HTTPException(status_code=404, detail="Sesi chat tidak ditemukan.")
+    return msg
+
+
+@app.delete("/api/v1/chat/sessions/{session_id}", tags=["chat"])
+def delete_chat_session(
+    session_id: str,
+    user: dict[str, Any] = Depends(require_user),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    if not repo.delete_chat_session(session_id, user["id"]):
+        raise HTTPException(status_code=404, detail="Sesi chat tidak ditemukan.")
+    return {"deleted": True, "session_id": session_id}
+
+
+# ------------------------------------------------------------------
+# Audit Trail, Feedback & Admin Governance (SPBE)
+# ------------------------------------------------------------------
 @app.get("/api/v1/audit/logs", tags=["audit"])
 def get_audit_logs(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    status: str | None = Query(default=None),
+    user: dict[str, Any] | None = Depends(get_optional_user),
     engine: PolicyQueryEngine = Depends(get_engine),
 ) -> dict[str, Any]:
-    logs = engine.audit.list_logs(limit=limit, offset=offset)
+    if engine.repo is not None:
+        # In Postgres mode non-admins only see their own logs if authenticated
+        uid_filter = None if (user is None or user.get("role") == "admin") else user["id"]
+        logs = engine.repo.list_logs(limit=limit, offset=offset, status=status, user_id=uid_filter)
+    else:
+        logs = engine.audit.list_logs(limit=limit, offset=offset)
     return {"count": len(logs), "logs": logs}
 
 
 @app.post("/api/v1/audit/feedback", tags=["audit"])
-def submit_feedback(req: FeedbackRequest, engine: PolicyQueryEngine = Depends(get_engine)) -> dict[str, Any]:
-    saved = engine.audit.add_feedback(req.response_id, req.rating, req.comment)
+def submit_feedback(
+    req: FeedbackRequest,
+    user: dict[str, Any] | None = Depends(get_optional_user),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    if engine.repo is not None:
+        saved = engine.repo.add_feedback(
+            req.response_id, req.rating, req.comment, user_id=user["id"] if user else None
+        )
+    else:
+        saved = engine.audit.add_feedback(req.response_id, req.rating, req.comment)
     if not saved:
         raise HTTPException(status_code=404, detail=f"response_id '{req.response_id}' tidak ditemukan.")
     return {"saved": True, "response_id": req.response_id, "rating": req.rating}
+
+
+@app.get("/api/v1/admin/audit/summary", tags=["admin"])
+def get_admin_audit_summary(
+    _admin: dict[str, Any] = Depends(require_admin),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    return repo.get_audit_summary()
+
+
+@app.get("/api/v1/admin/registry", tags=["admin"])
+def get_admin_dataset_registry(
+    _admin: dict[str, Any] = Depends(require_admin),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    datasets = repo.list_dataset_registry()
+    return {"count": len(datasets), "datasets": datasets}
+
+
+@app.put("/api/v1/admin/settings/sdc", tags=["admin"])
+def update_sdc_settings(
+    req: UpdateSDCSettingsRequest,
+    admin: dict[str, Any] = Depends(require_admin),
+    engine: PolicyQueryEngine = Depends(get_engine),
+) -> dict[str, Any]:
+    repo = _require_postgres(engine)
+    if req.low_sample_warning_threshold < req.min_sample_threshold:
+        raise HTTPException(
+            status_code=422,
+            detail="low_sample_warning_threshold tidak boleh lebih kecil dari min_sample_threshold.",
+        )
+    repo.set_setting("min_sample_threshold", req.min_sample_threshold, updated_by=admin["id"])
+    repo.set_setting("low_sample_warning_threshold", req.low_sample_warning_threshold, updated_by=admin["id"])
+    return {
+        "updated": True,
+        "min_sample_threshold": req.min_sample_threshold,
+        "low_sample_warning_threshold": req.low_sample_warning_threshold,
+    }

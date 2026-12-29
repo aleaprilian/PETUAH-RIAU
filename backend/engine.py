@@ -15,6 +15,8 @@ from backend.audit import AuditLogger
 from backend.catalog_loader import SemanticCatalog
 from backend.compiler import CompiledQuery, WeightedSQLCompiler
 from backend.config import BackendConfig
+from backend.db.pool import create_pool
+from backend.db.repositories import PostgresRepository
 from backend.dsl_models import QueryDSL
 from backend.sdc import apply_sdc
 from backend.validator import DSLValidationError, extract_referenced_variables, validate_dsl
@@ -25,9 +27,52 @@ class PolicyQueryEngine:
         self.config = config
         self.catalog = SemanticCatalog.from_file(config.catalog_path)
         self.compiler = WeightedSQLCompiler(self.catalog)
-        self.audit = AuditLogger(config.audit_db_path)
+        self.pg_pool = None
+        self.repo: PostgresRepository | None = None
+        if config.uses_postgres and config.database_url:
+            self.pg_pool = create_pool(
+                config.database_url,
+                min_size=config.db_pool_min,
+                max_size=config.db_pool_max,
+            )
+            self.repo = PostgresRepository(self.pg_pool)
+            self.audit: Any = self.repo
+        else:
+            self.audit = AuditLogger(config.audit_db_path)
+
         schema = json.loads(config.response_schema_path.read_text(encoding="utf-8"))
         self._response_validator = Draft202012Validator(schema)
+
+    def close(self) -> None:
+        if self.pg_pool is not None:
+            self.pg_pool.close()
+
+    def _effective_thresholds(self) -> tuple[int, int]:
+        min_n = self.config.min_sample_threshold
+        warn_n = self.config.low_sample_warning_threshold
+        if self.repo is not None:
+            try:
+                cfg_min = self.repo.get_setting("min_sample_threshold")
+                cfg_warn = self.repo.get_setting("low_sample_warning_threshold")
+                if isinstance(cfg_min, (int, float)):
+                    min_n = int(cfg_min)
+                if isinstance(cfg_warn, (int, float)):
+                    warn_n = int(cfg_warn)
+            except Exception:
+                pass
+        return min_n, max(warn_n, min_n + 20)
+
+    def _log_audit(
+        self,
+        *,
+        user_id: str | None,
+        opd_name: str | None,
+        **kwargs: Any,
+    ) -> None:
+        if self.repo is not None:
+            self.repo.log_query(user_id=user_id, opd_name=opd_name, **kwargs)
+        else:
+            self.audit.log_query(**kwargs)
 
     def validate_and_compile(self, dsl: QueryDSL) -> tuple[CompiledQuery, list[str]]:
         notes = validate_dsl(dsl, self.catalog)
@@ -149,6 +194,8 @@ class PolicyQueryEngine:
         question: str,
         dsl: QueryDSL,
         llm_provider: str | None = "direct_dsl",
+        user_id: str | None = None,
+        opd_name: str | None = None,
     ) -> dict[str, Any]:
         t0 = time.perf_counter()
         response_id = f"pcr-{uuid.uuid4().hex[:12]}"
@@ -158,8 +205,9 @@ class PolicyQueryEngine:
             compiled, val_notes = self.validate_and_compile(dsl)
         except DSLValidationError as exc:
             elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
-            # Log blocked/rejected queries for SPBE security auditing
-            self.audit.log_query(
+            self._log_audit(
+                user_id=user_id,
+                opd_name=opd_name,
                 response_id=response_id,
                 timestamp_utc=ts,
                 question=question,
@@ -191,7 +239,6 @@ class PolicyQueryEngine:
         raw_rows: list[dict[str, Any]] = []
         for tup in raw_tuples:
             row_dict = {col_names[i]: tup[i] for i in range(len(col_names))}
-            # Enrich dimension value labels if single-dataset categorical group_by exists
             if not compiled.is_cross_survey:
                 for g in compiled.group_by_fields:
                     if g == "KODE_WILAYAH":
@@ -207,18 +254,19 @@ class PolicyQueryEngine:
                     row_dict["tipe_daerah_label"] = vlab
             raw_rows.append(row_dict)
 
-        threshold = max(dsl.min_sample_threshold, self.config.min_sample_threshold)
+        server_min_n, server_warn_n = self._effective_thresholds()
+        threshold = max(dsl.min_sample_threshold, server_min_n)
         sdc_res = apply_sdc(
             raw_rows=raw_rows,
             metric_keys=compiled.metric_keys,
             indicator_sample_keys=compiled.indicator_sample_keys,
             min_sample_threshold=threshold,
-            low_sample_warning_threshold=self.config.low_sample_warning_threshold,
+            low_sample_warning_threshold=server_warn_n,
             is_cross_survey=compiled.is_cross_survey,
         )
 
         guardrail_notes = [*val_notes, *sdc_res.notes]
-        if dsl.min_sample_threshold < self.config.min_sample_threshold:
+        if dsl.min_sample_threshold < server_min_n:
             guardrail_notes.append(
                 f"Ambang batas minimum sampel dinaikkan ke {threshold} sesuai kebijakan server."
             )
@@ -260,10 +308,11 @@ class PolicyQueryEngine:
             },
         }
 
-        # Self-validate against shared JSON contract before returning
         self._response_validator.validate(response)
 
-        self.audit.log_query(
+        self._log_audit(
+            user_id=user_id,
+            opd_name=opd_name,
             response_id=response_id,
             timestamp_utc=ts,
             question=question,
