@@ -207,7 +207,7 @@ erDiagram
     "numerator_condition": {
       "logic": "AND",
       "rules": [
-        { "field": "R20A4", "op": "eq", "value": 1 },
+        { "field": "R20A4", "op": "eq", "value": 3 },
         { "field": "R25A", "op": "eq", "value": 2 }
       ]
     }
