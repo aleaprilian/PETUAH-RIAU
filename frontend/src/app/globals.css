@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 body {
-  @apply bg-dash-bg text-dash-ink antialiased;
+  @apply bg-petuah-bg text-petuah-ink antialiased;
 }
 
 .tabular-nums {
@@ -22,4 +22,24 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   @apply bg-slate-400;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
 }
