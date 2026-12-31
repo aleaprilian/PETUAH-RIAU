@@ -8,6 +8,8 @@ import {
   Code2,
   Download,
   FileJson,
+  FileText,
+  Printer,
   ShieldAlert,
   Table as TableIcon,
   ThumbsDown,
@@ -48,8 +50,30 @@ export function InsightPanel({ data }: { data: InsightResponse }) {
   const [feedbackSent, setFeedbackSent] = useState<"up" | "down" | null>(null);
   const [feedbackComment, setFeedbackComment] = useState("");
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<"html" | "markdown" | null>(null);
 
   const isMock = data.audit_trail.llm_provider === "mock";
+
+  async function handleExportBrief(format: "html" | "markdown") {
+    setExporting(format);
+    setFeedbackError(null);
+    try {
+      const content = await api.exportBrief(data, format);
+      const mime = format === "html" ? "text/html;charset=utf-8;" : "text/markdown;charset=utf-8;";
+      const ext = format === "html" ? "html" : "md";
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${data.response_id}_executive_brief.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setFeedbackError(err instanceof Error ? err.message : "Gagal mengekspor Executive Brief");
+    } finally {
+      setExporting(null);
+    }
+  }
 
   async function handleFeedback(rating: "up" | "down") {
     if (isMock) {
@@ -67,23 +91,23 @@ export function InsightPanel({ data }: { data: InsightResponse }) {
 
   const statusBadge =
     data.status === "verified" ? (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-        <CheckCircle2 className="w-3.5 h-3.5" /> Verified
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[13.5px] text-[12px] font-bold bg-dash-green text-white">
+        <CheckCircle2 className="w-3.5 h-3.5" /> Valid
       </span>
     ) : data.status === "partial_suppressed" ? (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-        <AlertTriangle className="w-3.5 h-3.5" /> Partial Suppressed (SDC)
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[13.5px] text-[12px] font-bold bg-dash-amber text-white">
+        <AlertTriangle className="w-3.5 h-3.5" /> Terbatas
       </span>
     ) : (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[13.5px] text-[12px] font-bold bg-dash-red text-white">
         <ShieldAlert className="w-3.5 h-3.5" /> {data.status}
       </span>
     );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Main Result Card */}
-      <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <section className="bg-white rounded-[14px] shadow-dash overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">
@@ -100,12 +124,28 @@ export function InsightPanel({ data }: { data: InsightResponse }) {
             <p className="text-sm text-slate-600 leading-relaxed">{data.narrative}</p>
           </div>
 
-          <button
-            onClick={() => downloadSafeCSV(data)}
-            className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" /> Unduh CSV Aman
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => downloadSafeCSV(data)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" /> CSV Aman
+            </button>
+            <button
+              disabled={exporting !== null}
+              onClick={() => void handleExportBrief("markdown")}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors disabled:opacity-60"
+            >
+              <FileText className="w-3.5 h-3.5" /> Brief .md
+            </button>
+            <button
+              disabled={exporting !== null}
+              onClick={() => void handleExportBrief("html")}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-civic-700 hover:bg-civic-800 rounded-lg transition-colors disabled:opacity-60"
+            >
+              <Printer className="w-3.5 h-3.5" /> {exporting === "html" ? "Menyiapkan..." : "Brief HTML/PDF"}
+            </button>
+          </div>
         </div>
 
         {/* Metadata Metric Strip */}
@@ -169,8 +209,8 @@ export function InsightPanel({ data }: { data: InsightResponse }) {
         </div>
       </section>
 
-      {/* Transparency & Audit Tabs ("Kenapa Angka Ini?") */}
-      <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      {/* Transparency & Audit Tabs */}
+      <section className="bg-white rounded-[14px] shadow-dash overflow-hidden">
         <div className="px-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-1 overflow-x-auto">
             {[

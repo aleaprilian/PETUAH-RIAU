@@ -45,3 +45,10 @@ class UpdateSDCSettingsRequest(BaseModel):
 
     min_sample_threshold: int = Field(..., ge=10, le=500)
     low_sample_warning_threshold: int = Field(..., ge=20, le=1000)
+
+
+class ExportBriefRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["markdown", "html"] = "html"
+    insight: dict

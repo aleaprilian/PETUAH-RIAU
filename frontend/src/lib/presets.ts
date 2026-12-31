@@ -30,7 +30,7 @@ export const QUERY_PRESETS: QueryPreset[] = [
         numerator_condition: {
           logic: "AND",
           rules: [
-            { field: "R20A4", op: "eq", value: 1 },
+            { field: "R20A4", op: "eq", value: 3 },
             { field: "R25A", op: "eq", value: 2 },
           ],
         },
@@ -117,7 +117,7 @@ export const QUERY_PRESETS: QueryPreset[] = [
               type: "weighted_percentage",
               numerator_condition: {
                 logic: "AND",
-                rules: [{ field: "R20A4", op: "eq", value: 1 }],
+                rules: [{ field: "R20A4", op: "eq", value: 3 }],
               },
             },
             filters: [{ field: "R10A", op: "eq", value: 1 }],

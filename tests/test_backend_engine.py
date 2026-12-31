@@ -107,7 +107,7 @@ def test_cross_survey_compare_aggregated_by_region(tmp_path: Path) -> None:
                             "type": "weighted_percentage",
                             "numerator_condition": {
                                 "logic": "AND",
-                                "rules": [{"field": "R20A4", "op": "eq", "value": 1}],
+                                "rules": [{"field": "R20A4", "op": "eq", "value": 3}],
                             },
                         },
                         "filters": [{"field": "R10A", "op": "eq", "value": 1}],
