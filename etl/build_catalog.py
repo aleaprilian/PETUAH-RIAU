@@ -16,7 +16,15 @@ import openpyxl
 import pandas as pd
 import xlrd
 
-# Identifiers / sampling design columns that must never be exposed or grouped directly.
+# Exact date-of-birth & infant immunization dates (UU PDP high-risk quasi-identifiers)
+QUASI_IDENTIFIER_DATE_COLUMNS = {
+    "R406A",
+    "R406B",
+    "R406C",
+    *{f"R1404{letter}_{part}" for letter in "ABCDEFGHIJKLMN" for part in ("TGL", "BLN", "THN")},
+}
+
+# Identifiers / sampling design / high-risk quasi-identifiers that must never be exposed or grouped directly.
 RESTRICTED_COLUMNS = {
     "URUT",
     "URUTAN",
@@ -35,6 +43,7 @@ RESTRICTED_COLUMNS = {
     "R502",
     "R503",
     "R2101B",
+    *QUASI_IDENTIFIER_DATE_COLUMNS,
 }
 
 WEIGHT_COLUMNS = {"WEIGHT", "WERT", "WEIND", "FWT"}
