@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 
 export default function LoginPage() {
@@ -28,41 +27,39 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="max-w-md mx-auto mt-10 bg-white rounded-xl border border-slate-200 shadow-sm p-7 space-y-5">
-      <div className="text-center space-y-2">
-        <div className="h-11 w-11 rounded-xl bg-civic-700 text-white flex items-center justify-center mx-auto">
-          <ShieldCheck className="w-6 h-6" />
+    <div className="max-w-[420px] mx-auto mt-10 bg-white rounded-[16px] shadow-dash p-8 space-y-6">
+      <div className="text-center space-y-1.5">
+        <div className="text-[24px] font-extrabold tracking-tight">
+          <span className="text-dash-blue">Policy</span>
+          <span className="text-dash-ink">Copilot</span>
         </div>
-        <h1 className="text-lg font-bold text-slate-900">Masuk PolicyCopilot Riau</h1>
-        <p className="text-xs text-slate-500">
-          Autentikasi JWT terhubung ke PostgreSQL 16 + RBAC multi-OPD.
-        </p>
+        <p className="text-[13px] font-semibold text-dash-muted">Masuk ke akun Anda</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+          <label className="block text-[13px] font-bold text-dash-ink/80 mb-1.5">Email</label>
           <input
             required
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-civic-500/30"
+            className="w-full h-[44px] px-3.5 text-[14px] bg-dash-bg border border-dash-inputBorder rounded-[8px] focus:outline-none focus:border-dash-blue focus:ring-2 focus:ring-dash-blue/15"
           />
         </div>
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <label className="block text-[13px] font-bold text-dash-ink/80 mb-1.5">Password</label>
           <input
             required
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-civic-500/30"
+            className="w-full h-[44px] px-3.5 text-[14px] bg-dash-bg border border-dash-inputBorder rounded-[8px] focus:outline-none focus:border-dash-blue focus:ring-2 focus:ring-dash-blue/15"
           />
         </div>
 
         {error && (
-          <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+          <div className="text-[12px] font-semibold text-dash-red bg-dash-coralBg rounded-[8px] px-3 py-2">
             {error}
           </div>
         )}
@@ -70,7 +67,7 @@ export default function LoginPage() {
         <button
           disabled={loading}
           type="submit"
-          className="w-full py-2.5 text-sm font-semibold text-white bg-civic-700 hover:bg-civic-800 rounded-lg transition-colors disabled:opacity-60"
+          className="w-full h-[44px] text-[14px] font-bold text-white bg-dash-blue hover:bg-dash-blueHover rounded-[8px] shadow-dash-sm transition-colors disabled:opacity-60"
         >
           {loading ? "Memverifikasi..." : "Masuk"}
         </button>
