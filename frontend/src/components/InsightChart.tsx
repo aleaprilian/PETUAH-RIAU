@@ -15,10 +15,10 @@ import {
 } from "recharts";
 import type { InsightResponse } from "@/lib/types";
 
-const TEAL = "#0F766E";
-const TEAL_LIGHT = "#14B8A6";
-const AMBER = "#D97706";
-const MUTED = "#CBD5E1";
+const PRIMARY = "#4880FF";
+const PRIMARY_LIGHT = "#7AA4FF";
+const AMBER = "#FCBE2D";
+const MUTED = "#D5D9E2";
 
 function formatNumber(val: unknown): string {
   if (typeof val !== "number" || Number.isNaN(val)) return "-";
@@ -123,7 +123,7 @@ export function InsightChart({ data }: { data: InsightResponse }) {
                 );
               }}
             />
-            <Scatter data={scatterData} fill={TEAL} />
+            <Scatter data={scatterData} fill={PRIMARY} />
           </ScatterChart>
         </ResponsiveContainer>
       </div>
@@ -182,8 +182,8 @@ export function InsightChart({ data }: { data: InsightResponse }) {
                       : entry.flag === "low_sample_warning"
                         ? AMBER
                         : idx === 0
-                          ? TEAL
-                          : TEAL_LIGHT
+                          ? PRIMARY
+                          : PRIMARY_LIGHT
                   }
                 />
               ))}
@@ -220,7 +220,7 @@ export function InsightChart({ data }: { data: InsightResponse }) {
             {chartRows.map((entry, idx) => (
               <Cell
                 key={`cell-${idx}`}
-                fill={entry.suppressed ? MUTED : entry.flag === "low_sample_warning" ? AMBER : TEAL}
+                fill={entry.suppressed ? MUTED : entry.flag === "low_sample_warning" ? AMBER : PRIMARY}
               />
             ))}
           </Bar>

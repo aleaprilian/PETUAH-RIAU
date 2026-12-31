@@ -91,23 +91,23 @@ export function InsightPanel({ data }: { data: InsightResponse }) {
 
   const statusBadge =
     data.status === "verified" ? (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-        <CheckCircle2 className="w-3.5 h-3.5" /> Verified
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[13.5px] text-[12px] font-bold bg-dash-green text-white">
+        <CheckCircle2 className="w-3.5 h-3.5" /> Valid
       </span>
     ) : data.status === "partial_suppressed" ? (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-        <AlertTriangle className="w-3.5 h-3.5" /> Partial Suppressed (SDC)
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[13.5px] text-[12px] font-bold bg-dash-amber text-white">
+        <AlertTriangle className="w-3.5 h-3.5" /> Terbatas
       </span>
     ) : (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[13.5px] text-[12px] font-bold bg-dash-red text-white">
         <ShieldAlert className="w-3.5 h-3.5" /> {data.status}
       </span>
     );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Main Result Card */}
-      <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <section className="bg-white rounded-[14px] shadow-dash overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2">
@@ -209,8 +209,8 @@ export function InsightPanel({ data }: { data: InsightResponse }) {
         </div>
       </section>
 
-      {/* Transparency & Audit Tabs ("Kenapa Angka Ini?") */}
-      <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      {/* Transparency & Audit Tabs */}
+      <section className="bg-white rounded-[14px] shadow-dash overflow-hidden">
         <div className="px-4 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-1 overflow-x-auto">
             {[
