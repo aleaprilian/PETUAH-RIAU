@@ -1,8 +1,10 @@
+export type UserRole = "admin" | "analis_opd" | "pimpinan" | "pengguna";
+
 export interface UserProfile {
   id: string;
   email: string;
   full_name: string;
-  role: "admin" | "analis_opd" | "pimpinan";
+  role: UserRole;
   opd_name: string;
 }
 

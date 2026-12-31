@@ -17,9 +17,9 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PolicyCopilot Riau — Dashboard Statistik Daerah",
+  title: "PETUAH — Peta Statistik & Ulasan Daerah Provinsi Riau",
   description:
-    "Antarmuka analitik statistik Provinsi Riau yang ramah pengguna, terverifikasi DuckDB & PostgreSQL pgvector.",
+    "Platform analitik statistik digital Provinsi Riau Diskominfotik berbasis agregat BPS 2024.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

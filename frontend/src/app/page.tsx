@@ -5,554 +5,441 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   BarChart3,
-  Clock,
-  Info,
-  MapPin,
-  TrendingUp,
-  Users,
-  Wallet,
+  Briefcase,
+  Download,
+  Globe,
+  Map as MapIcon,
+  Smartphone,
+  Table2,
   Wifi,
 } from "lucide-react";
-import { api } from "@/lib/api";
-import type { InsightResponse } from "@/lib/types";
-import { InsightChart } from "@/components/InsightChart";
-import { TransparencyDrawer } from "@/components/TransparencyDrawer";
-import { useAuth } from "@/components/AuthProvider";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { RiauMap } from "@/components/RiauMap";
+import { PdfPreviewModal, type PdfReportPayload } from "@/components/PdfPreviewModal";
+import {
+  INDICATORS,
+  REGION_STATS_2024,
+  RIAU_TOTAL_2024,
+  fmtInt,
+  fmtPct,
+  getSortedByIndicator,
+  getStatCount,
+  getStatPct,
+  type PetuahIndicatorKey,
+} from "@/lib/riauStats";
+import { getDefaultDashboardView, type DefaultDashboardView } from "@/lib/uiPrefs";
 
-type RegionMetricKey = "pengeluaran" | "kalori" | "digital";
-
-interface KpiCardItem {
-  label: string;
-  value: string;
-  footnote: string;
-  iconBg: string;
-  iconColor: string;
-  icon: typeof Users;
-}
-
-const REGION_PRESETS: Record<
-  RegionMetricKey,
-  { label: string; unit: string; dsl: Record<string, unknown>; question: string }
-> = {
-  pengeluaran: {
-    label: "Pengeluaran",
-    unit: "Rp / bln",
-    question: "Pengeluaran per kapita 12 kab/kota Provinsi Riau",
-    dsl: {
-      dsl_version: "1.0.0",
-      intent: "compare_regions",
-      datasets: ["susenas_blok43_202403"],
-      metric: {
-        type: "weighted_mean",
-        target_field: "KAPITA",
-        weight_column: "WEIND",
-        label: "Pengeluaran per Kapita",
-      },
-      group_by: ["KODE_WILAYAH"],
-      order_by: { field: "metric_value", direction: "desc" },
-      limit: 12,
-      min_sample_threshold: 30,
-    },
-  },
-  kalori: {
-    label: "Kalori",
-    unit: "kkal / hari",
-    question: "Konsumsi kalori harian per kapita Provinsi Riau",
-    dsl: {
-      dsl_version: "1.0.0",
-      intent: "compare_regions",
-      datasets: ["susenas_blok43_202403"],
-      metric: {
-        type: "weighted_mean",
-        target_field: "KALORI_KAP",
-        weight_column: "WEIND",
-        label: "Konsumsi Kalori Harian",
-      },
-      group_by: ["KODE_WILAYAH"],
-      order_by: { field: "metric_value", direction: "desc" },
-      limit: 12,
-      min_sample_threshold: 30,
-    },
-  },
-  digital: {
-    label: "Pekerja Digital",
-    unit: "%",
-    question: "Persentase pekerja pengguna internet di pekerjaan utama",
-    dsl: {
-      dsl_version: "1.0.0",
-      intent: "compare_regions",
-      datasets: ["sakernas_202408"],
-      metric: {
-        type: "weighted_percentage",
-        weight_column: "WEIGHT",
-        label: "Pekerja Pengguna Internet",
-        numerator_condition: {
-          logic: "AND",
-          rules: [{ field: "R20A4", op: "eq", value: 3 }],
-        },
-      },
-      filters: [{ field: "R10A", op: "eq", value: 1 }],
-      group_by: ["KODE_WILAYAH"],
-      order_by: { field: "metric_value", direction: "desc" },
-      limit: 12,
-      min_sample_threshold: 30,
-    },
-  },
-};
-
-// Verified aggregate fallback (Riau 2024 official microdata aggregates — 0 individual rows)
-const VERIFIED_FALLBACK_ROWS: Record<
-  RegionMetricKey,
-  { kode_wilayah: string; nama_kab: string; metric_value: number; sample_count: number }[]
-> = {
-  pengeluaran: [
-    { kode_wilayah: "1471", nama_kab: "PEKANBARU", metric_value: 2131025, sample_count: 810 },
-    { kode_wilayah: "1473", nama_kab: "DUMAI", metric_value: 1721798, sample_count: 615 },
-    { kode_wilayah: "1407", nama_kab: "ROKAN HULU", metric_value: 1579865, sample_count: 738 },
-    { kode_wilayah: "1408", nama_kab: "BENGKALIS", metric_value: 1566665, sample_count: 719 },
-    { kode_wilayah: "1405", nama_kab: "SIAK", metric_value: 1560377, sample_count: 656 },
-    { kode_wilayah: "1404", nama_kab: "PELALAWAN", metric_value: 1554875, sample_count: 658 },
-    { kode_wilayah: "1402", nama_kab: "INDRAGIRI HULU", metric_value: 1477643, sample_count: 657 },
-    { kode_wilayah: "1401", nama_kab: "KUANTAN SINGINGI", metric_value: 1454520, sample_count: 619 },
-    { kode_wilayah: "1406", nama_kab: "KAMPAR", metric_value: 1407683, sample_count: 785 },
-    { kode_wilayah: "1409", nama_kab: "ROKAN HILIR", metric_value: 1270994, sample_count: 733 },
-    { kode_wilayah: "1410", nama_kab: "KEPULAUAN MERANTI", metric_value: 1230088, sample_count: 569 },
-    { kode_wilayah: "1403", nama_kab: "INDRAGIRI HILIR", metric_value: 1227055, sample_count: 775 },
-  ],
-  kalori: [],
-  digital: [],
-};
-
-const AVATAR_TONES = [
-  "bg-dash-lavenderBg text-dash-lavenderIcon",
-  "bg-dash-amberBg text-amber-700",
-  "bg-dash-mintBg text-emerald-700",
-  "bg-dash-coralBg text-orange-700",
-  "bg-dash-blueTint text-dash-blue",
+const KPI_KEYS: { key: PetuahIndicatorKey; icon: typeof Wifi; bg: string; color: string }[] = [
+  { key: "internet", icon: Wifi, bg: "bg-petuah-tint", color: "text-petuah-blue" },
+  { key: "pekerjaDigital", icon: Briefcase, bg: "bg-[#E6F0FC]", color: "text-petuah-navy" },
+  { key: "medsos", icon: Globe, bg: "bg-[#E4F4FC]", color: "text-petuah-cyan" },
+  { key: "hp", icon: Smartphone, bg: "bg-petuah-tint", color: "text-petuah-blue" },
 ];
 
-function cleanKabName(raw: string): string {
-  return raw
-    .replace(/\b([A-Z])\s+(?=[A-Z]\b)/g, "$1")
-    .toLowerCase()
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
-
-function formatMetric(value: unknown, metric: RegionMetricKey): string {
-  if (typeof value !== "number") return "Disupresi";
-  if (metric === "pengeluaran") {
-    return `Rp ${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(value)}`;
-  }
-  if (metric === "kalori") {
-    return `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(value)} kkal`;
-  }
-  return `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(value)}%`;
-}
-
-function buildFallbackResponse(metric: RegionMetricKey): InsightResponse {
-  const baseRows = VERIFIED_FALLBACK_ROWS[metric];
-  return {
-    response_id: `preview-riau-${metric}`,
-    status: "verified",
-    question: REGION_PRESETS[metric].question,
-    narrative: "Ringkasan agregat Provinsi Riau 2024.",
-    guardrail_notes: [],
-    data_summary: {
-      datasets_used: metric === "digital" ? ["sakernas_202408"] : ["susenas_blok43_202403"],
-      weight_columns: [metric === "digital" ? "WEIGHT" : "WEIND"],
-      unit: REGION_PRESETS[metric].unit,
-      total_sample_n: baseRows.reduce((s, r) => s + r.sample_count, 0),
-      suppressed_rows: 0,
-      min_sample_threshold: 30,
-      cross_survey_note: null,
-    },
-    columns: [
-      { key: "nama_kab", label: "Kabupaten/Kota", role: "dimension", unit: null },
-      { key: "metric_value", label: REGION_PRESETS[metric].label, role: "metric", unit: REGION_PRESETS[metric].unit },
-      { key: "sample_count", label: "Sampel (n)", role: "count", unit: "observasi" },
-      { key: "reliability_flag", label: "Status", role: "flag", unit: null },
-    ],
-    rows: baseRows.map((r) => ({ ...r, reliability_flag: "reliable" as const, suppressed: false })),
-    citations: [
-      {
-        dataset: "susenas_blok43_202403",
-        variable: "KAPITA",
-        label: "Rata-rata pengeluaran per kapita sebulan",
-        definition_excerpt: null,
-        source_document: "Metadata BLOK43 (1).xls",
-      },
-    ],
-    visual_recommendation: {
-      chart_type: "horizontal_bar",
-      title: `${REGION_PRESETS[metric].label} per Kabupaten/Kota`,
-      subtitle: null,
-      x_field: "nama_kab",
-      y_fields: ["metric_value"],
-      color_palette: "dashstack_blue",
-      reason: "Ranking wilayah mudah dibaca secara horizontal.",
-    },
-    ml_insights: null,
-    audit_trail: {
-      timestamp_utc: "2026-12-30T01:06:00Z",
-      execution_ms: 0,
-      validated_dsl: REGION_PRESETS[metric].dsl,
-      compiled_sql: "-- Mode pratinjau agregat terverifikasi (nyalakan FastAPI untuk kueri live DuckDB).",
-      llm_provider: "mock",
-      zero_raw_data_exposed: true,
-    },
-  };
-}
-
 export default function DashboardPage() {
-  const { backendOnline } = useAuth();
-  const [selectedMetric, setSelectedMetric] = useState<RegionMetricKey>("pengeluaran");
-  const [viewMode, setViewMode] = useState<"table" | "chart">("table");
-  const [tableData, setTableData] = useState<InsightResponse>(() => buildFallbackResponse("pengeluaran"));
-  const [loading, setLoading] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
-  // Live KPI values initialized with verified Riau 2024 aggregates
-  const [kpiPop, setKpiPop] = useState("7,38 JT");
-  const [kpiAge, setKpiAge] = useState("29,8 Tahun");
-  const [kpiSpend, setKpiSpend] = useState("Rp 1,56 JT");
-  const [kpiDigital, setKpiDigital] = useState("64,8%");
+  const [viewMode, setViewMode] = useState<DefaultDashboardView>("peta");
+  const [selectedIndicator, setSelectedIndicator] = useState<PetuahIndicatorKey>("internet");
+  const [selectedRegionCode, setSelectedRegionCode] = useState<string>("1471");
+  const [pdfOpen, setPdfOpen] = useState(false);
 
   useEffect(() => {
-    if (!backendOnline) return;
-    let active = true;
-    (async () => {
-      try {
-        const [popRes, ageRes, spendRes, digRes] = await Promise.all([
-          api.executeQuery(
-            "Estimasi penduduk Riau",
-            {
-              dsl_version: "1.0.0",
-              intent: "aggregate_query",
-              datasets: ["susenas_blok43_202403"],
-              metric: { type: "weighted_sum", target_field: "WEIND" },
-            },
-            "dashboard_kpi"
-          ).catch(() => null),
-          api.executeQuery(
-            "Usia rata-rata penduduk Riau",
-            {
-              dsl_version: "1.0.0",
-              intent: "aggregate_query",
-              datasets: ["susenas_ind_202403"],
-              metric: { type: "weighted_mean", target_field: "R407", weight_column: "FWT" },
-            },
-            "dashboard_kpi"
-          ),
-          api.executeQuery(
-            "Pengeluaran per kapita Riau",
-            {
-              dsl_version: "1.0.0",
-              intent: "aggregate_query",
-              datasets: ["susenas_blok43_202403"],
-              metric: { type: "weighted_mean", target_field: "KAPITA", weight_column: "WEIND" },
-            },
-            "dashboard_kpi"
-          ),
-          api.executeQuery(
-            "Pekerja digital Riau",
-            {
-              dsl_version: "1.0.0",
-              intent: "aggregate_query",
-              datasets: ["sakernas_202408"],
-              metric: {
-                type: "weighted_percentage",
-                weight_column: "WEIGHT",
-                numerator_condition: {
-                  logic: "AND",
-                  rules: [{ field: "R20A4", op: "eq", value: 3 }],
-                },
-              },
-              filters: [{ field: "R10A", op: "eq", value: 1 }],
-            },
-            "dashboard_kpi"
-          ),
-        ]);
-        if (!active) return;
-        if (popRes?.rows?.[0]?.metric_value && typeof popRes.rows[0].metric_value === "number") {
-          setKpiPop(`${(popRes.rows[0].metric_value / 1_000_000).toFixed(2).replace(".", ",")} JT`);
-        }
-        if (typeof ageRes.rows[0]?.metric_value === "number") {
-          setKpiAge(`${ageRes.rows[0].metric_value.toFixed(1).replace(".", ",")} Tahun`);
-        }
-        if (typeof spendRes.rows[0]?.metric_value === "number") {
-          setKpiSpend(`Rp ${(spendRes.rows[0].metric_value / 1_000_000).toFixed(2).replace(".", ",")} JT`);
-        }
-        if (typeof digRes.rows[0]?.metric_value === "number") {
-          setKpiDigital(`${digRes.rows[0].metric_value.toFixed(1).replace(".", ",")}%`);
-        }
-      } catch {
-        // Keep verified baseline aggregates silently
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [backendOnline]);
+    setViewMode(getDefaultDashboardView());
+  }, []);
 
-  useEffect(() => {
-    let active = true;
-    const preset = REGION_PRESETS[selectedMetric];
-    if (!backendOnline) {
-      setTableData(buildFallbackResponse(selectedMetric));
-      return;
-    }
-    setLoading(true);
-    api
-      .executeQuery(preset.question, preset.dsl, "dashboard_table")
-      .then((res) => {
-        if (active) setTableData(res);
-      })
-      .catch(() => {
-        if (active) setTableData(buildFallbackResponse(selectedMetric));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedMetric, backendOnline]);
+  const sortedRegions = useMemo(
+    () => getSortedByIndicator(selectedIndicator),
+    [selectedIndicator]
+  );
 
-  const kpiCards: KpiCardItem[] = useMemo(
-    () => [
-      {
-        label: "Total Penduduk",
-        value: kpiPop,
-        footnote: "Susenas 2024 · Riau",
-        iconBg: "bg-dash-lavenderBg",
-        iconColor: "text-dash-lavenderIcon",
-        icon: Users,
+  const selectedRegion = useMemo(
+    () => REGION_STATS_2024.find((r) => r.kode === selectedRegionCode) || REGION_STATS_2024[0],
+    [selectedRegionCode]
+  );
+
+  const selectedRank = useMemo(
+    () => sortedRegions.findIndex((r) => r.kode === selectedRegion.kode) + 1,
+    [sortedRegions, selectedRegion]
+  );
+
+  const riauAvg = getStatPct(RIAU_TOTAL_2024, selectedIndicator);
+  const meta = INDICATORS[selectedIndicator];
+
+  const chartData = useMemo(
+    () =>
+      sortedRegions.map((r) => ({
+        name: r.short,
+        kode: r.kode,
+        pct: Number(r.pct.toFixed(1)),
+        count: r.count,
+      })),
+    [sortedRegions]
+  );
+
+  const pdfPayload: PdfReportPayload = useMemo(
+    () => ({
+      title: "Ringkasan Statistik Digital Provinsi Riau",
+      subtitle: "4 indikator utama Diskominfotik pada 12 kabupaten/kota Provinsi Riau (2024).",
+      period: "2024",
+      kpis: KPI_KEYS.map(({ key }) => ({
+        label: INDICATORS[key].shortLabel,
+        value: fmtPct(getStatPct(RIAU_TOTAL_2024, key)),
+        note: INDICATORS[key].theme,
+      })),
+      table: {
+        title: "Matriks 4 Indikator Digital Kabupaten/Kota",
+        headers: ["Wilayah", "Akses Internet", "Pekerja Digital", "Media Sosial", "Miliki HP"],
+        rows: getSortedByIndicator("internet").map((r) => [
+          r.nama,
+          `${fmtPct(getStatPct(r, "internet"))} (${fmtInt(getStatCount(r, "internet"))})`,
+          `${fmtPct(getStatPct(r, "pekerjaDigital"))} (${fmtInt(getStatCount(r, "pekerjaDigital"))})`,
+          `${fmtPct(getStatPct(r, "medsos"))} (${fmtInt(getStatCount(r, "medsos"))})`,
+          `${fmtPct(getStatPct(r, "hp"))} (${fmtInt(getStatCount(r, "hp"))})`,
+        ]),
+        footer: [
+          "Provinsi Riau",
+          fmtPct(getStatPct(RIAU_TOTAL_2024, "internet")),
+          fmtPct(getStatPct(RIAU_TOTAL_2024, "pekerjaDigital")),
+          fmtPct(getStatPct(RIAU_TOTAL_2024, "medsos")),
+          fmtPct(getStatPct(RIAU_TOTAL_2024, "hp")),
+        ],
       },
-      {
-        label: "Usia Rata-Rata",
-        value: kpiAge,
-        footnote: "Tertimbang FWT",
-        iconBg: "bg-dash-amberBg",
-        iconColor: "text-dash-amberIcon",
-        icon: Clock,
-      },
-      {
-        label: "Pengeluaran / Kapita",
-        value: kpiSpend,
-        footnote: "Per bulan · WEIND",
-        iconBg: "bg-dash-mintBg",
-        iconColor: "text-dash-mintIcon",
-        icon: Wallet,
-      },
-      {
-        label: "Pekerja Digital",
-        value: kpiDigital,
-        footnote: "Sakernas Agt 2024",
-        iconBg: "bg-dash-coralBg",
-        iconColor: "text-dash-coralIcon",
-        icon: Wifi,
-      },
-    ],
-    [kpiPop, kpiAge, kpiSpend, kpiDigital]
+      insights: [
+        `${sortedRegions[0].nama} tertinggi untuk ${meta.label} (${fmtPct(sortedRegions[0].pct)}), sedangkan ${sortedRegions[sortedRegions.length - 1].nama} terendah (${fmtPct(sortedRegions[sortedRegions.length - 1].pct)}).`,
+        `Rata-rata estimasi tertimbang Provinsi Riau untuk ${meta.label} sebesar ${fmtPct(riauAvg)} (${fmtInt(getStatCount(RIAU_TOTAL_2024, selectedIndicator))} ${meta.unitLabel}).`,
+      ],
+    }),
+    [sortedRegions, meta, riauAvg, selectedIndicator]
   );
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-[28px] lg:text-[32px] font-bold text-dash-ink tracking-[-0.11px] leading-tight">
-          Dashboard
-        </h1>
-        <Link
-          href="/analyze"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[8px] bg-dash-blue hover:bg-dash-blueHover text-white text-[13px] font-bold shadow-dash-sm transition-colors"
-        >
-          Tanya Data
-          <ArrowUpRight className="w-4 h-4" />
-        </Link>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-[26px] lg:text-[30px] font-extrabold text-petuah-navy tracking-tight">
+            Dashboard Provinsi Riau
+          </h1>
+          <p className="text-[13px] font-semibold text-petuah-muted mt-1">
+            Ringkasan indikator digital 12 kabupaten/kota · Data 2024
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={() => setPdfOpen(true)}
+            className="inline-flex items-center gap-2 h-[38px] px-4 rounded-[8px] border border-petuah-border bg-white text-[13px] font-bold text-petuah-navy hover:bg-petuah-tint transition-colors"
+          >
+            <Download className="w-4 h-4 text-petuah-blue" />
+            Unduh PDF
+          </button>
+          <Link
+            href="/tanya-data"
+            className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[8px] bg-petuah-blue hover:bg-petuah-blueHover text-white text-[13px] font-bold shadow-dash-sm transition-colors"
+          >
+            Tanya Data
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
+        </div>
       </div>
 
-      {/* DashStack 4-Column KPI Row */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
-        {kpiCards.map((card) => {
-          const Icon = card.icon;
+      {/* 4 Pure Kominfo KPI Cards (no green trend arrows, matching theme subtitles) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {KPI_KEYS.map(({ key, icon: Icon, bg, color }) => {
+          const item = INDICATORS[key];
+          const active = selectedIndicator === key;
           return (
-            <div
-              key={card.label}
-              className="bg-white rounded-[14px] shadow-dash p-5 flex flex-col justify-between min-h-[150px]"
+            <button
+              key={key}
+              onClick={() => setSelectedIndicator(key)}
+              className={`text-left rounded-[14px] bg-white p-5 border transition-all shadow-dash-sm ${
+                active
+                  ? "border-petuah-blue ring-2 ring-petuah-blue/15"
+                  : "border-petuah-border/70 hover:border-petuah-blue/50"
+              }`}
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-[14px] font-semibold text-dash-ink/70 leading-snug">
-                    {card.label}
-                  </div>
-                  <div className="mt-2.5 text-[26px] font-bold text-dash-ink tracking-[0.2px] tabular-nums leading-none">
-                    {card.value}
+                <div className="space-y-1">
+                  <div className="text-[13px] font-bold text-petuah-muted">{item.label}</div>
+                  <div className="text-[28px] font-extrabold text-petuah-navy tabular-nums leading-tight">
+                    {fmtPct(getStatPct(RIAU_TOTAL_2024, key))}
                   </div>
                 </div>
-                <div
-                  className={`h-[56px] w-[56px] shrink-0 rounded-[20px] flex items-center justify-center ${card.iconBg}`}
-                >
-                  <Icon className={`w-6 h-6 ${card.iconColor}`} />
+                <div className={`h-12 w-12 rounded-[14px] ${bg} ${color} flex items-center justify-center shrink-0`}>
+                  <Icon className="w-5 h-5" />
                 </div>
               </div>
-              <div className="mt-4 flex items-center gap-1.5 text-[13px] font-semibold text-dash-muted">
-                <TrendingUp className="w-3.5 h-3.5 text-dash-green" />
-                <span>{card.footnote}</span>
+              <div className="mt-3 text-[12px] font-semibold text-petuah-blue flex items-center justify-between">
+                <span>{item.theme}</span>
+                <span className="text-petuah-muted tabular-nums">
+                  {fmtInt(getStatCount(RIAU_TOTAL_2024, key))} {item.unitLabel}
+                </span>
               </div>
-            </div>
+            </button>
           );
         })}
-      </section>
+      </div>
 
-      {/* DashStack Deals-Details-Style Table Card */}
-      <section className="bg-white rounded-[14px] shadow-dash p-6 lg:p-7 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-[22px] font-bold text-dash-ink leading-tight">
-              Ringkasan Daerah
+      {/* Main Interactive Card: [Peta | Tabel | Grafik] */}
+      <section className="bg-white rounded-[14px] border border-petuah-border/70 shadow-dash overflow-hidden">
+        <div className="px-5 py-4 border-b border-petuah-border/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-[16px] font-bold text-petuah-navy">
+              {viewMode === "tabel" ? "Perbandingan 4 Indikator Utama" : `${meta.label} — Sebaran Wilayah`}
             </h2>
-            <button
-              onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-dash-blueTint text-dash-blue text-[12px] font-bold hover:bg-dash-blue hover:text-white transition-colors"
-              title="Lihat sumber data, sitasi BPS, dan SQL DuckDB"
-            >
-              <Info className="w-3.5 h-3.5" />
-              Sumber
-            </button>
+            {viewMode !== "tabel" && (
+              <select
+                value={selectedIndicator}
+                onChange={(e) => setSelectedIndicator(e.target.value as PetuahIndicatorKey)}
+                aria-label="Pilih indikator"
+                className="h-[34px] px-3 rounded-[8px] border border-petuah-inputBorder bg-petuah-bg text-[12.5px] font-bold text-petuah-navy focus:outline-none focus:border-petuah-blue"
+              >
+                {KPI_KEYS.map(({ key }) => (
+                  <option key={key} value={key}>
+                    {INDICATORS[key].label}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* View toggle */}
-            <div className="inline-flex rounded-[6px] border border-dash-inputBorder bg-[#FCFDFD] p-0.5">
-              <button
-                onClick={() => setViewMode("table")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] text-[12px] font-bold transition-colors ${
-                  viewMode === "table"
-                    ? "bg-dash-blue text-white"
-                    : "text-dash-muted hover:text-dash-ink"
-                }`}
-              >
-                <MapPin className="w-3.5 h-3.5" /> Tabel
-              </button>
-              <button
-                onClick={() => setViewMode("chart")}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] text-[12px] font-bold transition-colors ${
-                  viewMode === "chart"
-                    ? "bg-dash-blue text-white"
-                    : "text-dash-muted hover:text-dash-ink"
-                }`}
-              >
-                <BarChart3 className="w-3.5 h-3.5" /> Grafik
-              </button>
-            </div>
-
-            {/* DashStack selector pill */}
-            <select
-              value={selectedMetric}
-              onChange={(e) => setSelectedMetric(e.target.value as RegionMetricKey)}
-              className="h-[34px] px-3 rounded-[6px] bg-[#FCFDFD] border border-dash-inputBorder text-[13px] font-semibold text-dash-ink/80 focus:outline-none focus:border-dash-blue"
-            >
-              <option value="pengeluaran">Pengeluaran / Kapita</option>
-              <option value="kalori">Konsumsi Kalori</option>
-              <option value="digital">Pekerja Digital</option>
-            </select>
+          <div className="inline-flex p-1 rounded-[9px] bg-petuah-head border border-petuah-border/80">
+            {[
+              { id: "peta", label: "Peta", icon: MapIcon },
+              { id: "tabel", label: "Tabel", icon: Table2 },
+              { id: "grafik", label: "Grafik", icon: BarChart3 },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = viewMode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setViewMode(tab.id as DefaultDashboardView)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[7px] text-[12.5px] font-bold transition-colors ${
+                    active
+                      ? "bg-petuah-blue text-white shadow-sm"
+                      : "text-petuah-muted hover:text-petuah-navy"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {loading ? (
-          <div className="h-56 flex items-center justify-center text-[14px] text-dash-muted">
-            Memuat data...
+        {/* Peta View */}
+        {viewMode === "peta" && (
+          <div className="p-5 grid xl:grid-cols-[1.45fr_0.95fr] gap-6 items-start">
+            <RiauMap
+              indicator={selectedIndicator}
+              selectedCode={selectedRegionCode}
+              onSelect={setSelectedRegionCode}
+            />
+
+            {/* Right Detail + All 12 Ranking Card */}
+            <div className="space-y-4">
+              <div className="rounded-[12px] bg-petuah-tint/70 border border-petuah-border p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-petuah-blue">
+                      Peringkat #{selectedRank} dari 12 Wilayah
+                    </div>
+                    <h3 className="text-[18px] font-extrabold text-petuah-navy mt-0.5">
+                      {selectedRegion.nama}
+                    </h3>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <div className="text-[24px] font-extrabold text-petuah-navy leading-none">
+                      {fmtPct(getStatPct(selectedRegion, selectedIndicator))}
+                    </div>
+                    <div className="text-[11.5px] font-semibold text-petuah-muted mt-1">
+                      {fmtInt(getStatCount(selectedRegion, selectedIndicator))} {meta.unitLabel}
+                    </div>
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-petuah-border/70 flex items-center justify-between text-[12px] font-semibold text-petuah-muted">
+                  <span>Rata-rata Provinsi Riau: {fmtPct(riauAvg)}</span>
+                  <Link href={meta.themeHref} className="text-petuah-blue font-bold hover:underline">
+                    Lihat {meta.theme} →
+                  </Link>
+                </div>
+              </div>
+
+              <div className="rounded-[12px] border border-petuah-border/80 overflow-hidden">
+                <div className="px-4 py-2.5 bg-petuah-head border-b border-petuah-border/70 flex items-center justify-between text-[12px] font-bold text-petuah-navy">
+                  <span>Peringkat 12 Kabupaten/Kota</span>
+                  <span>{meta.shortLabel}</span>
+                </div>
+                <div className="divide-y divide-petuah-border/45 max-h-[340px] overflow-y-auto">
+                  {sortedRegions.map((r, i) => {
+                    const active = r.kode === selectedRegionCode;
+                    return (
+                      <button
+                        key={r.kode}
+                        onClick={() => setSelectedRegionCode(r.kode)}
+                        className={`w-full px-4 py-2 flex items-center justify-between gap-2 text-left text-[12.5px] transition-colors ${
+                          active ? "bg-petuah-blue text-white" : "hover:bg-petuah-tint/60 text-petuah-ink"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-5 text-[11.5px] font-extrabold tabular-nums ${
+                              active ? "text-white/85" : "text-petuah-muted"
+                            }`}
+                          >
+                            {i + 1}
+                          </span>
+                          <span className="font-bold truncate">{r.nama}</span>
+                        </div>
+                        <span className="font-extrabold tabular-nums shrink-0">
+                          {fmtPct(r.pct)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
           </div>
-        ) : viewMode === "chart" ? (
-          <div className="pt-2">
-            <InsightChart data={tableData} />
-          </div>
-        ) : tableData.rows.length === 0 ? (
-          <div className="h-44 flex items-center justify-center rounded-[12px] bg-dash-tablehead/60 text-[14px] text-dash-muted">
-            Nyalakan API backend untuk menampilkan indikator ini.
-          </div>
-        ) : (
+        )}
+
+        {/* Tabel View (pure clean text matrix, zero inline bars, zero n/Valid) */}
+        {viewMode === "tabel" && (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-left">
+            <table className="w-full min-w-[700px] text-left">
               <thead>
-                <tr className="bg-dash-tablehead text-dash-ink">
-                  <th className="py-3.5 px-5 text-[13px] font-bold rounded-l-[12px]">
-                    Kabupaten / Kota
-                  </th>
-                  <th className="py-3.5 px-4 text-[13px] font-bold">Kode</th>
-                  <th className="py-3.5 px-4 text-[13px] font-bold">Sampel (n)</th>
-                  <th className="py-3.5 px-4 text-[13px] font-bold">
-                    {REGION_PRESETS[selectedMetric].label}
-                  </th>
-                  <th className="py-3.5 px-5 text-[13px] font-bold text-center rounded-r-[12px]">
-                    Status
-                  </th>
+                <tr className="bg-petuah-head text-petuah-navy border-b border-petuah-border/70">
+                  <th className="py-3.5 px-5 text-[12.5px] font-bold">Wilayah</th>
+                  {KPI_KEYS.map(({ key }) => (
+                    <th key={key} className="py-3.5 px-5 text-[12.5px] font-bold text-right">
+                      {INDICATORS[key].shortLabel}
+                    </th>
+                  ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-dash-border/60">
-                {tableData.rows.map((row, idx) => {
-                  const name = cleanKabName(String(row.nama_kab || row.kode_wilayah || "-"));
-                  const initials = name
-                    .split(" ")
-                    .slice(0, 2)
-                    .map((w) => w[0])
-                    .join("");
-                  const tone = AVATAR_TONES[idx % AVATAR_TONES.length];
-                  const pill =
-                    row.reliability_flag === "reliable"
-                      ? { bg: "bg-dash-green", text: "Valid" }
-                      : row.reliability_flag === "low_sample_warning"
-                        ? { bg: "bg-dash-amber", text: "Terbatas" }
-                        : { bg: "bg-dash-red", text: "Disupresi" };
-                  return (
-                    <tr
-                      key={String(row.kode_wilayah || idx)}
-                      onClick={() => setDrawerOpen(true)}
-                      className="hover:bg-dash-bg/60 cursor-pointer transition-colors"
-                    >
-                      <td className="py-4 px-5">
-                        <div className="flex items-center gap-3.5">
-                          <span
-                            className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center text-[12px] font-bold ${tone}`}
-                          >
-                            {initials}
-                          </span>
-                          <span className="text-[14px] font-semibold text-dash-ink/90">
-                            {name}
-                          </span>
+              <tbody className="divide-y divide-petuah-border/50">
+                {getSortedByIndicator("internet").map((r) => (
+                  <tr key={r.kode} className="hover:bg-petuah-tint/40 transition-colors">
+                    <td className="py-3 px-5 text-[13.5px] font-bold text-petuah-ink">{r.nama}</td>
+                    {KPI_KEYS.map(({ key }) => (
+                      <td key={key} className="py-3 px-5 text-right tabular-nums">
+                        <div className="text-[13.5px] font-bold text-petuah-navy">
+                          {fmtInt(getStatCount(r, key))} {INDICATORS[key].unitLabel}
+                        </div>
+                        <div className="text-[12px] font-semibold text-petuah-muted mt-0.5">
+                          {fmtPct(getStatPct(r, key))}
                         </div>
                       </td>
-                      <td className="py-4 px-4 text-[14px] font-mono text-dash-ink/75">
-                        {String(row.kode_wilayah || "-")}
-                      </td>
-                      <td className="py-4 px-4 text-[14px] font-semibold tabular-nums text-dash-ink/80">
-                        {row.sample_count.toLocaleString("id-ID")}
-                      </td>
-                      <td className="py-4 px-4 text-[14px] font-bold tabular-nums text-dash-ink">
-                        {formatMetric(row.metric_value, selectedMetric)}
-                      </td>
-                      <td className="py-4 px-5 text-center">
-                        <span
-                          className={`inline-flex items-center justify-center min-w-[93px] h-[27px] px-4 rounded-[13.5px] text-[13px] font-bold text-white ${pill.bg}`}
-                        >
-                          {pill.text}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                    ))}
+                  </tr>
+                ))}
               </tbody>
+              <tfoot>
+                <tr className="bg-petuah-tint border-t-2 border-petuah-border text-petuah-navy">
+                  <td className="py-3.5 px-5 text-[13.5px] font-extrabold">Provinsi Riau</td>
+                  {KPI_KEYS.map(({ key }) => (
+                    <td key={key} className="py-3.5 px-5 text-right tabular-nums">
+                      <div className="text-[13.5px] font-extrabold">
+                        {fmtInt(getStatCount(RIAU_TOTAL_2024, key))} {INDICATORS[key].unitLabel}
+                      </div>
+                      <div className="text-[12px] font-bold text-petuah-blue mt-0.5">
+                        {fmtPct(getStatPct(RIAU_TOTAL_2024, key))}
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+              </tfoot>
             </table>
+          </div>
+        )}
+
+        {/* Grafik View */}
+        {viewMode === "grafik" && (
+          <div className="p-5 sm:p-6">
+            <div className="h-[440px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={chartData}
+                  layout="vertical"
+                  margin={{ top: 8, right: 32, bottom: 8, left: 24 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2EBF5" horizontal={false} />
+                  <XAxis
+                    type="number"
+                    domain={[0, 100]}
+                    tickFormatter={(v) => `${v}%`}
+                    tick={{ fontSize: 11.5, fill: "#5B6B82", fontWeight: 600 }}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={96}
+                    tick={{ fontSize: 12, fill: "#16213E", fontWeight: 700 }}
+                  />
+                  <Tooltip
+                    formatter={(val: unknown, _n, item) => [
+                      `${fmtPct(Number(val))} (${fmtInt(item.payload.count)} ${meta.unitLabel})`,
+                      meta.label,
+                    ]}
+                    contentStyle={{
+                      borderRadius: "10px",
+                      border: "1px solid #C8DCEF",
+                      fontSize: "12.5px",
+                    }}
+                  />
+                  <ReferenceLine
+                    x={Number(riauAvg.toFixed(1))}
+                    stroke="#1F2A6B"
+                    strokeDasharray="4 4"
+                    label={{
+                      value: `Riau ${fmtPct(riauAvg)}`,
+                      position: "top",
+                      fill: "#1F2A6B",
+                      fontSize: 11,
+                      fontWeight: 700,
+                    }}
+                  />
+                  <Bar
+                    dataKey="pct"
+                    radius={[0, 6, 6, 0]}
+                    barSize={21}
+                    onClick={(d) => {
+                      if (d?.kode) setSelectedRegionCode(String(d.kode));
+                    }}
+                    className="cursor-pointer"
+                  >
+                    {chartData.map((row) => (
+                      <Cell
+                        key={row.kode}
+                        fill={
+                          row.kode === selectedRegionCode
+                            ? "#1F2A6B"
+                            : row.pct >= riauAvg
+                              ? "#154B96"
+                              : "#4DA9E0"
+                        }
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         )}
       </section>
 
-      <TransparencyDrawer
-        open={drawerOpen}
-        data={tableData}
-        onClose={() => setDrawerOpen(false)}
-      />
+      <PdfPreviewModal open={pdfOpen} report={pdfPayload} onClose={() => setPdfOpen(false)} />
     </div>
   );
 }
