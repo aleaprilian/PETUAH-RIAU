@@ -1,0 +1,76 @@
+# ==============================================================================
+# PolicyCopilot Riau — Self-Hosted Infrastructure (Diskominfotik / SPBE)
+#
+# Mode dev lokal (hanya database OLTP + pgvector):
+#   docker compose up -d postgres
+#
+# Mode full-stack (PostgreSQL pgvector + FastAPI + Next.js 15):
+#   docker compose --profile full up --build -d
+# ==============================================================================
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: policycopilot-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-policycopilot}
+      POSTGRES_USER: ${POSTGRES_USER:-policycopilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_dev}
+    ports:
+      # Bind hanya ke localhost agar database tidak terbuka ke jaringan luar
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - policycopilot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-policycopilot} -d ${POSTGRES_DB:-policycopilot}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: policycopilot-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-policycopilot}:${POSTGRES_PASSWORD:-change_me_local_dev}@postgres:5432/${POSTGRES_DB:-policycopilot}
+      DUCKDB_PATH: /app/data/processed/policy_copilot.duckdb
+      PARQUET_DIR: /app/data/processed/parquet
+      CATALOG_PATH: /app/contracts/catalog.json
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY wajib diisi di .env}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-480}
+      MIN_SAMPLE_THRESHOLD: ${MIN_SAMPLE_THRESHOLD:-30}
+      LOW_SAMPLE_WARNING_THRESHOLD: ${LOW_SAMPLE_WARNING_THRESHOLD:-50}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+    volumes:
+      # Mount OLAP Parquet + DuckDB lokal secara READ-ONLY (tidak pernah di-bake ke image!).
+      # Catatan: DuckDB view yang dibangun di Windows menyimpan path absolut C:/...;
+      # untuk container Linux, jalankan `etl.run_etl --skip-convert` di dalam Linux/container
+      # agar view mengarah ke /app/data/processed/parquet/*.parquet.
+      - ./data/processed:/app/data/processed:ro
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+
+  frontend:
+    profiles: ["full"]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    container_name: policycopilot-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  policycopilot_pgdata:

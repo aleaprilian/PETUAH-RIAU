@@ -57,3 +57,6 @@ def test_catalog_contains_no_microdata_and_marks_restricted_ids() -> None:
             assert {"URUTAN", "PSU", "STRATA"}.issubset(restricted)
         else:
             assert "URUT" in restricted
+        if ds_id == "susenas_ind_202403":
+            assert {"R406A", "R406B", "R406C", "R1404A_TGL", "R1404N_THN"}.issubset(restricted)
+            assert "R407" not in restricted  # Age in years remains safe for aggregate analysis
