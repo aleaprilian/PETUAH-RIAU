@@ -167,4 +167,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  exportBrief: async (insight: InsightResponse, format: "html" | "markdown") => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const authToken = getStoredToken();
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    const res = await fetch(`${API_BASE}/api/v1/export/brief`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ format, insight }),
+    });
+    if (!res.ok) {
+      throw new ApiError(res.status, `Gagal mengekspor Executive Brief (${res.status})`);
+    }
+    return res.text();
+  },
 };

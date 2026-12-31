@@ -394,7 +394,7 @@ class WeightedSQLCompiler:
             if wcol not in weights_used:
                 weights_used.append(wcol)
 
-            where_sql = self._build_where_clause(ind.dataset, ind.filters, params)
+            # Compile SELECT metric expression BEFORE WHERE clause so `?` param order matches SQL text!
             metric_sql, count_sql, unit = self._metric_expression(
                 ind.dataset,
                 ind.metric.type,
@@ -403,6 +403,7 @@ class WeightedSQLCompiler:
                 ind.metric.numerator_condition,
                 params,
             )
+            where_sql = self._build_where_clause(ind.dataset, ind.filters, params)
             cte_name = f"ind_{idx}"
             ctes.append(
                 f"{cte_name} AS ("

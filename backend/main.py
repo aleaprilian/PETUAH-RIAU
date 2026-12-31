@@ -2,30 +2,42 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from typing import Any
 
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jsonschema import Draft202012Validator, ValidationError as JsonSchemaValidationError
 
 from backend.api_models import (
     AppendChatMessageRequest,
     CreateChatSessionRequest,
     CreateUserRequest,
+    ExportBriefRequest,
     LoginRequest,
     UpdateSDCSettingsRequest,
 )
 from backend.auth import create_access_token, decode_access_token, hash_password, verify_password
+from backend.brief_exporter import render_executive_brief_html, render_executive_brief_markdown
 from backend.config import get_backend_config
 from backend.db.repositories import PostgresRepository
 from backend.dsl_models import FeedbackRequest, QueryDSL, QueryExecuteRequest
 from backend.engine import PolicyQueryEngine
+from backend.security import RateLimitMiddleware, SecurityHeadersMiddleware, SlidingWindowRateLimiter
 from backend.validator import DSLValidationError
 
 cfg = get_backend_config()
 bearer_scheme = HTTPBearer(auto_error=False)
+rate_limiter = SlidingWindowRateLimiter(
+    rules={
+        "/api/v1/auth/login": (10, 60),
+        "/api/v1/query/execute": (30, 60),
+    }
+)
 
 app = FastAPI(
     title="PolicyCopilot Riau — Verified Query Engine API",
@@ -44,6 +56,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimitMiddleware, limiter=rate_limiter)
 
 
 @lru_cache(maxsize=1)
@@ -105,14 +119,14 @@ def require_admin(user: dict[str, Any] = Depends(require_user)) -> dict[str, Any
 # System
 # ------------------------------------------------------------------
 @app.get("/health", tags=["system"])
-def health_check() -> dict[str, Any]:
-    local_cfg = get_backend_config()
+def health_check(engine: PolicyQueryEngine = Depends(get_engine)) -> dict[str, Any]:
+    local_cfg = engine.config
     return {
         "status": "ok",
         "service": "policycopilot-riau-backend",
         "olap_duckdb_ready": local_cfg.duckdb_path.exists(),
         "catalog_ready": local_cfg.catalog_path.exists(),
-        "oltp_backend": "postgres_pgvector" if local_cfg.uses_postgres else "sqlite_fallback",
+        "oltp_backend": "postgres_pgvector" if engine.repo is not None else "sqlite_fallback",
         "min_sample_threshold": local_cfg.min_sample_threshold,
     }
 
@@ -436,3 +450,40 @@ def update_sdc_settings(
         "min_sample_threshold": req.min_sample_threshold,
         "low_sample_warning_threshold": req.low_sample_warning_threshold,
     }
+
+
+# ------------------------------------------------------------------
+# Deterministic Executive Brief Export (Markdown / Print-ready HTML)
+# ------------------------------------------------------------------
+@app.post("/api/v1/export/brief", tags=["export"])
+def export_executive_brief(req: ExportBriefRequest) -> PlainTextResponse:
+    local_cfg = get_backend_config()
+    schema = json.loads(local_cfg.response_schema_path.read_text(encoding="utf-8"))
+    try:
+        Draft202012Validator(schema).validate(req.insight)
+    except JsonSchemaValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "INVALID_INSIGHT_PAYLOAD", "message": exc.message},
+        ) from exc
+
+    if req.insight.get("status") == "rejected_guardrail":
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "EXPORT_FORBIDDEN", "message": "Hasil yang ditolak guardrail tidak dapat diekspor sebagai Executive Brief."},
+        )
+
+    rid = str(req.insight["response_id"]).replace('"', "")
+    if req.format == "markdown":
+        content = render_executive_brief_markdown(req.insight)
+        return PlainTextResponse(
+            content=content,
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{rid}_executive_brief.md"'},
+        )
+    content = render_executive_brief_html(req.insight)
+    return PlainTextResponse(
+        content=content,
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{rid}_executive_brief.html"'},
+    )
